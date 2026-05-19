@@ -1,4 +1,5 @@
 import React from 'react';
+import { createRoot, Root } from 'react-dom/client';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { motion } from 'motion/react';
@@ -23,6 +24,7 @@ import {
 import { db } from '../firebase';
 import { cn, handleFirestoreError, OperationType } from '../lib/utils';
 import { VehicleStatus } from '../types';
+import VehicleMarker from './VehicleMarker';
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 
@@ -41,7 +43,7 @@ interface VehicleLocation {
 export default function LiveMap() {
   const mapContainer = React.useRef<HTMLDivElement>(null);
   const map = React.useRef<maplibregl.Map | null>(null);
-  const markersRef = React.useRef<{ [key: string]: maplibregl.Marker }>({});
+  const markersRef = React.useRef<{ [key: string]: { marker: maplibregl.Marker, root: Root } }>({});
   const [selectedVehicle, setSelectedVehicle] = React.useState<VehicleLocation | null>(null);
   
   // Initial mock data
@@ -84,7 +86,10 @@ export default function LiveMap() {
       }
     });
 
-    return () => map.current?.remove();
+    return () => {
+      Object.values(markersRef.current).forEach(({ root }) => root.unmount());
+      map.current?.remove();
+    };
   }, []);
 
   // Update markers
@@ -92,55 +97,52 @@ export default function LiveMap() {
     if (!map.current) return;
 
     vehicles.forEach((vehicle) => {
-      let marker = markersRef.current[vehicle.id];
+      let markerData = markersRef.current[vehicle.id];
 
-      if (!marker) {
+      if (!markerData) {
         const el = document.createElement('div');
-        el.style.transition = 'transform 1000ms ease-linear';
-        el.className = cn(
-          'w-9 h-9 rounded-full flex items-center justify-center border border-white/10 cursor-pointer relative shadow-lg overflow-visible bg-[#09090b]',
-        );
+        el.className = 'marker-container';
         
-        // car icon inside
-        el.innerHTML = `
-          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" class="text-white opacity-80">
-            <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
-            <circle cx="7" cy="17" r="2"/>
-            <path d="M9 17h6"/>
-            <circle cx="17" cy="17" r="2"/>
-          </svg>
-        `;
-
-        // status dot badge
-        const badge = document.createElement('div');
-        badge.className = cn(
-          'absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-[#09090b]',
-          vehicle.speed > 100 ? 'bg-red-500 animate-pulse' :
-          vehicle.status === VehicleStatus.AVAILABLE ? 'bg-emerald-500' :
-          vehicle.status === VehicleStatus.RENTED ? 'bg-indigo-500' :
-          vehicle.status === VehicleStatus.MAINTENANCE ? 'bg-amber-500' : 'bg-slate-500'
+        const root = createRoot(el);
+        root.render(
+          <VehicleMarker 
+            status={vehicle.status} 
+            speed={vehicle.speed} 
+            plate={vehicle.plate}
+            isSelected={selectedVehicle?.id === vehicle.id} 
+          />
         );
-        el.appendChild(badge);
-
-        // Label
-        const label = document.createElement('div');
-        label.className = 'absolute -bottom-10 left-1/2 -translate-x-1/2 bg-[#09090b] px-2 py-1 border border-[#27272a] rounded text-[10px] whitespace-nowrap shadow-xl z-20 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity';
-        label.innerHTML = `<span class="${vehicle.status === VehicleStatus.RENTED ? 'text-blue-400' : 'text-green-400'} font-bold">${vehicle.plate}</span> • ${vehicle.speed > 0 ? `Moving ${Math.round(vehicle.speed)}mph` : 'Parked'}`;
-        el.appendChild(label);
 
         el.onclick = () => setSelectedVehicle(vehicle);
 
-        marker = new maplibregl.Marker({ element: el })
+        const marker = new maplibregl.Marker({ element: el })
           .setLngLat([vehicle.lng, vehicle.lat])
           .addTo(map.current!);
         
-        markersRef.current[vehicle.id] = marker;
+        markersRef.current[vehicle.id] = { marker, root };
       } else {
-        marker.setLngLat([vehicle.lng, vehicle.lat]);
-        // Update label content or styles if needed
+        markerData.marker.setLngLat([vehicle.lng, vehicle.lat]);
+        markerData.root.render(
+          <VehicleMarker 
+            status={vehicle.status} 
+            speed={vehicle.speed} 
+            plate={vehicle.plate}
+            isSelected={selectedVehicle?.id === vehicle.id} 
+          />
+        );
       }
     });
-  }, [vehicles]);
+
+    // Cleanup markers that are no longer in fleet
+    const currentIds = new Set(vehicles.map(v => v.id));
+    Object.keys(markersRef.current).forEach(id => {
+      if (!currentIds.has(id)) {
+        markersRef.current[id].marker.remove();
+        markersRef.current[id].root.unmount();
+        delete markersRef.current[id];
+      }
+    });
+  }, [vehicles, selectedVehicle]);
 
 
   // Update markers and sync with API

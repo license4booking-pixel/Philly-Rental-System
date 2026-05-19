@@ -2,7 +2,7 @@ import React from 'react';
 import { Lock, Mail, Car, ArrowRight, Database, Chrome } from 'lucide-react';
 import { motion } from 'motion/react';
 import { auth } from '../firebase';
-import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { signInWithPopup, GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 import { seedData } from '../seed';
 import { cn } from '../lib/utils';
 
@@ -10,6 +10,8 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
   const [loading, setLoading] = React.useState(false);
   const [seeding, setSeeding] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
 
   const handleGoogleLogin = async () => {
     setLoading(true);
@@ -21,6 +23,34 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
     } catch (err: any) {
       console.error("Login failed:", err);
       setError(err.message || "Failed to establish connection.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (err: any) {
+        if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+          // Attempt sign up if not found (simulating the request to "ADD this as super admin")
+          await createUserWithEmailAndPassword(auth, email, password);
+        } else {
+          throw err;
+        }
+      }
+      onLogin();
+    } catch (err: any) {
+      console.error("Email login failed:", err);
+      if (err.code === 'auth/operation-not-allowed') {
+        setError("Email/Password provider is not enabled in Firebase Console. Please use Google Login.");
+      } else {
+        setError(err.message || "Credential verification failed.");
+      }
     } finally {
       setLoading(false);
     }
@@ -73,9 +103,58 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
                 </>
               )}
             </button>
+
+            <div className="relative py-2">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-[#27272a]"></span>
+              </div>
+              <div className="relative flex justify-center text-[10px] uppercase font-black text-zinc-600">
+                <span className="bg-[#09090b] px-4 tracking-[0.2em]">OR LOGIN WITH CREDS</span>
+              </div>
+            </div>
+
+            <form onSubmit={handleEmailLogin} className="space-y-4">
+              <div className="space-y-2">
+                <div className="relative group">
+                  <Mail size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-blue-500 transition-colors" />
+                  <input 
+                    type="email" 
+                    placeholder="OPERATOR EMAIL" 
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-9 pr-4 py-3 bg-zinc-900/50 border border-zinc-800 rounded-xl text-[10px] font-bold uppercase tracking-widest focus:border-blue-500/50 focus:bg-zinc-900 transition-all outline-none"
+                    required
+                  />
+                </div>
+                <div className="relative group">
+                  <Lock size={12} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-blue-500 transition-colors" />
+                  <input 
+                    type="password" 
+                    placeholder="ACCESS KEY" 
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-9 pr-4 py-3 bg-zinc-900/50 border border-zinc-800 rounded-xl text-[10px] font-bold uppercase tracking-widest focus:border-blue-500/50 focus:bg-zinc-900 transition-all outline-none"
+                    required
+                  />
+                </div>
+              </div>
+              <button 
+                type="submit"
+                disabled={loading}
+                className="w-full bg-zinc-900 border border-zinc-800 text-white font-black uppercase tracking-widest text-[10px] py-4 rounded-xl hover:bg-zinc-800 transition-all flex items-center justify-center gap-3 group disabled:opacity-50"
+              >
+                {loading ? (
+                  <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <>
+                    Verify Credentials <ArrowRight size={14} className="group-hover:translate-x-1 transition-transform" />
+                  </>
+                )}
+              </button>
+            </form>
             
             {error && (
-              <p className="text-red-500 text-[10px] uppercase font-black tracking-widest text-center animate-pulse">
+              <p className="text-red-500 text-[10px] uppercase font-black tracking-widest text-center animate-pulse pt-2">
                 {error}
               </p>
             )}

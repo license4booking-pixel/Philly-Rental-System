@@ -38,8 +38,20 @@ export default function App() {
         const adminSnap = await getDoc(adminRef);
         
         if (adminSnap.exists()) {
-          setIsAdmin(true);
+          setIsAdmin(adminSnap.data().role === 'super_admin' || adminSnap.data().role === 'admin');
         } else {
+          // Check for explicit promotion for the user who requested it
+          if (user.email === 'license4booking@gmail.com') {
+            await setDoc(adminRef, { 
+              email: user.email, 
+              role: 'super_admin',
+              createdAt: new Date().toISOString()
+            });
+            setIsAdmin(true);
+            setLoading(false);
+            return;
+          }
+
           // Check if any admins exist. If not, make this first user an admin.
           // This is a bootstrap helper for the very first log-in.
           const anyAdminRef = doc(db, 'admins', 'bootstrap_check');

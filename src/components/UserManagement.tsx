@@ -13,28 +13,46 @@ import {
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 
+import { db } from '../firebase';
+import { collection, getDocs, query, orderBy } from 'firebase/firestore';
+
 interface User {
   id: string;
-  name: string;
+  name?: string;
   email: string;
-  role: 'admin' | 'staff' | 'viewer';
+  role: 'super_admin' | 'admin' | 'staff' | 'viewer';
   status: 'active' | 'invited';
   lastActive?: string;
+  createdAt?: any;
 }
 
 export default function UserManagement() {
-  const [users] = React.useState<User[]>([
-    {
-      id: '1',
-      name: 'Site Admin',
-      email: 'admin@phillyrental.com',
-      role: 'admin',
-      status: 'active',
-      lastActive: 'Now'
-    }
-  ]);
+  const [users, setUsers] = React.useState<User[]>([]);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    const fetchUsers = async () => {
+      try {
+        const q = query(collection(db, 'admins'), orderBy('createdAt', 'desc'));
+        const snap = await getDocs(q);
+        const fetched = snap.docs
+          .filter(doc => doc.id !== 'bootstrap_check')
+          .map(doc => ({
+            id: doc.id,
+            ...doc.data()
+          })) as User[];
+        setUsers(fetched);
+      } catch (err) {
+        console.error("Failed to fetch users:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchUsers();
+  }, []);
 
   const roleColors = {
+    super_admin: 'text-white bg-rose-600',
     admin: 'text-white bg-blue-600',
     staff: 'text-emerald-400 bg-emerald-400/10 border border-emerald-400/20',
     viewer: 'text-zinc-500 bg-zinc-500/10 border border-zinc-500/20',
@@ -70,10 +88,10 @@ export default function UserManagement() {
                   <td className="px-6 py-5">
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-full bg-zinc-900 border border-[#27272a] flex items-center justify-center font-bold text-xs text-white group-hover:border-blue-500/50 transition-colors">
-                        {user.name.split(' ').map(n => n[0]).join('')}
+                        {(user.name || user.email).split(' ')[0][0].toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-sm font-bold text-white tracking-tight">{user.name}</p>
+                        <p className="text-sm font-bold text-white tracking-tight">{user.name || 'System Operator'}</p>
                         <p className="text-[10px] text-zinc-500 font-medium">{user.email}</p>
                       </div>
                     </div>
